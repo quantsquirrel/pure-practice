@@ -22,6 +22,21 @@
   const upper = (a, x) => { let lo = 0, hi = a.length; while (lo < hi) { const m = (lo + hi) >> 1; if (a[m] <= x) lo = m + 1; else hi = m; } return lo; };
   const setVh = () => document.documentElement.style.setProperty('--vh', window.innerHeight + 'px');
 
+  const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  function joinLead(list) {   // ['후렴 1', '후렴 2'] -> '후렴 1·2'
+    const out = [];
+    for (const x of list) {
+      const m = /^(.*\S)\s+(\d+)$/.exec(x); const prev = out[out.length - 1];
+      if (m && prev && prev.base === m[1]) prev.nums.push(m[2]);
+      else out.push(m ? { base: m[1], nums: [m[2]] } : { base: x, nums: [] });
+    }
+    return out.map((o) => (o.nums.length ? o.base + ' ' + o.nums.join('·') : o.base)).join(', ');
+  }
+  function partLine(p) {
+    if (p.key === 'VP') return p.enter ? p.enter + '마디(후렴 1)부터' : '';
+    return p.lead && p.lead.length ? '주선율 ' + joinLead(p.lead) : '화음';
+  }
+
   /* ---------- data (plain or sealed) ---------- */
   async function getBytes(rel) {
     const name = 'data/' + rel + (S.cfg.encrypted ? '.bin' : '');
@@ -90,17 +105,18 @@
   }
 
   function buildHome() {
-    $('#homeTitle').textContent = S.meta.title;
-    $('#homeSub').textContent = S.meta.team + ' 파트 연습 · ' + S.meta.bars + '마디 · ♩ = ' + S.meta.bpm;
-    const box = $('#partList'); box.innerHTML = '';
-    const last = store.get('part', null);
-    for (const p of S.meta.parts) {
-      const b = document.createElement('button');
-      b.innerHTML = '<span></span><small></small>';
-      b.firstChild.textContent = p.label; b.lastChild.textContent = p.key === last ? '최근 연습' : '';
-      b.addEventListener('click', () => openPart(p.key));
-      box.appendChild(b);
-    }
+    const box = $('#homeIn'); const last = store.get('part', null);
+    const chev = '<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>';
+    box.innerHTML = '<div class="home"><img class="wordmark" src="wordmark.png" alt="PURE" width="861" height="280">' +
+      '<h1 class="song">' + esc(S.meta.title) + '</h1>' +
+      '<p class="song-sub">남성 5파트 아카펠라, ' + S.meta.bars + '마디, ♩=' + S.meta.bpm + '</p>' +
+      '<ul class="parts">' + S.meta.parts.map((p) => '<li><button data-part="' + p.key + '">' +
+        '<span class="pname">' + esc(p.label) + (p.key === last ? '<span class="precent">최근 연습</span>' : '') + '</span>' +
+        '<span class="prange">' + esc(p.range || '') + '</span>' + chev +
+        '<span class="plead">' + esc(partLine(p)) + '</span></button></li>').join('') + '</ul>' +
+      '<p class="tip">재생하면 지금 부를 음에 색이 들어오고 악보가 따라 내려갑니다. 마디를 누르면 그 마디로 갑니다. ' +
+      '음역은 실제로 나는 음 높이입니다.<br>Safari 공유 버튼의 \'홈 화면에 추가\'로 앱처럼 쓸 수 있어요.</p></div>';
+    for (const el of box.querySelectorAll('[data-part]')) el.addEventListener('click', () => openPart(el.dataset.part));
   }
   function buildModes() {
     const nav = $('#modes'); nav.innerHTML = '';
@@ -117,7 +133,7 @@
     history.replaceState(null, '', '#' + key);
     const p = S.meta.parts.find((x) => x.key === key);
     $('#partName').textContent = p.label;
-    $('#songName').textContent = S.meta.title + ' · ' + S.meta.team;
+    $('#songName').textContent = S.meta.title;
     S.view = 'part'; S.loop = null; S.loopArm = 0; updateLoopInfo();
     S.layout = store.get('layout', null) || (window.innerWidth >= 700 ? 'wide' : 'narrow');
     for (const [rel, url] of S.blobs) if (!rel.startsWith('audio/' + key + '_') && rel !== 'audio/full.mp3') { URL.revokeObjectURL(url); S.blobs.delete(rel); }
@@ -223,8 +239,8 @@
     try { await audio.play(); }
     catch (e) { if (e.name !== 'AbortError') toast('재생이 막혔습니다. ▶를 한 번 더 눌러 주세요.'); }
   }
-  audio.addEventListener('play', () => { $('#play').textContent = '❚❚'; $('#play').setAttribute('aria-label', '일시정지'); wakeOn(); });
-  audio.addEventListener('pause', () => { $('#play').textContent = '▶'; $('#play').setAttribute('aria-label', '재생'); wakeOff(); });
+  audio.addEventListener('play', () => { $('#play').classList.add('is-playing'); $('#play').setAttribute('aria-label', '일시정지'); wakeOn(); });
+  audio.addEventListener('pause', () => { $('#play').classList.remove('is-playing'); $('#play').setAttribute('aria-label', '재생'); wakeOff(); });
   async function wakeOn() {
     try { if ('wakeLock' in navigator && !S.wake) { S.wake = await navigator.wakeLock.request('screen'); S.wake.addEventListener('release', () => { S.wake = null; }); } }
     catch (e) { /* not supported */ }
