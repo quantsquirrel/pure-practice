@@ -1,0 +1,369 @@
+'use strict';
+/* PURE part practice page. One <audio> plays the chosen mix; every frame the current notes of the engraved score
+   (Verovio SVG, notes found by data-id) are coloured, the current bar gets a background, and the page follows along.
+   With an encrypted build, every data file is AES-GCM sealed and opened here with the team password. */
+(() => {
+  const $ = (s) => document.querySelector(s);
+  const audio = $('#audio');
+  const SVGNS = 'http://www.w3.org/2000/svg';
+  const SPEEDS = [1, 0.9, 0.8, 0.7];
+  const S = {
+    cfg: null, key: null, meta: null, part: null, view: 'part', mode: 'focus', layout: 'narrow', speed: 1,
+    notes: [], ons: [], measures: [], mons: [], times: {}, els: new Map(), active: new Set(), cur: -2, mrect: null,
+    loop: null, loopArm: 0, loopA: -1, lastUser: 0, pendingSeek: null, blobs: new Map(), wake: null, seeking: false, ready: false,
+  };
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem('pure.' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem('pure.' + k, JSON.stringify(v)); } catch (e) { /* private mode */ } },
+  };
+  const show = (id) => { for (const s of document.querySelectorAll('.screen')) s.hidden = s.id !== id; };
+  const b64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+  const fmt = (t) => { t = Math.max(0, t || 0); return Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0'); };
+  const upper = (a, x) => { let lo = 0, hi = a.length; while (lo < hi) { const m = (lo + hi) >> 1; if (a[m] <= x) lo = m + 1; else hi = m; } return lo; };
+  const setVh = () => document.documentElement.style.setProperty('--vh', window.innerHeight + 'px');
+
+  /* ---------- data (plain or sealed) ---------- */
+  async function getBytes(rel) {
+    const name = 'data/' + rel + (S.cfg.encrypted ? '.bin' : '');
+    const r = await fetch(name + '?v=' + encodeURIComponent((S.cfg.salt || 'plain').slice(0, 8)));   // a re-sealed site never mixes with cached old files
+    if (!r.ok) throw new Error(name + ' ' + r.status);
+    const buf = await r.arrayBuffer();
+    if (!S.cfg.encrypted) return buf;
+    return crypto.subtle.decrypt({ name: 'AES-GCM', iv: new Uint8Array(buf, 0, 12) }, S.key, new Uint8Array(buf, 12));
+  }
+  const getText = async (rel) => new TextDecoder().decode(await getBytes(rel));
+
+  async function deriveKey(pw) {
+    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveKey']);
+    return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: b64(S.cfg.salt), iterations: S.cfg.iter, hash: 'SHA-256' },
+      base, { name: 'AES-GCM', length: 256 }, true, ['decrypt']);
+  }
+  async function keyWorks(key) {
+    try {
+      const c = b64(S.cfg.check);
+      const out = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: c.slice(0, 12) }, key, c.slice(12));
+      return new TextDecoder().decode(out) === 'PURE-OK';
+    } catch (e) { return false; }
+  }
+  async function savedKey() {
+    const raw = store.get('key.' + S.cfg.salt, null);
+    if (!raw) return null;
+    try { const k = await crypto.subtle.importKey('raw', b64(raw), 'AES-GCM', true, ['decrypt']); return (await keyWorks(k)) ? k : null; }
+    catch (e) { return null; }
+  }
+
+  /* ---------- start ---------- */
+  async function boot() {
+    setVh();
+    window.addEventListener('resize', setVh);
+    try { S.cfg = await (await fetch('config.json', { cache: 'no-store' })).json(); }
+    catch (e) { document.body.textContent = '설정 파일을 읽지 못했습니다. 주소를 다시 확인해 주세요.'; return; }
+    if (S.cfg.encrypted) {
+      if (!(window.crypto && crypto.subtle)) { lockMsg('이 브라우저에서는 열 수 없습니다. https 주소로 열어 주세요.'); show('lock'); return; }
+      S.key = await savedKey();
+      if (!S.key) { show('lock'); return; }
+    }
+    await afterUnlock();
+  }
+  function lockMsg(t) { const m = $('#lockMsg'); m.textContent = t; m.hidden = !t; }
+  $('#lockForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    lockMsg('');
+    const btn = e.target.querySelector('button'); btn.disabled = true; btn.textContent = '확인 중…';
+    try {
+      const key = await deriveKey($('#pw').value);
+      if (!(await keyWorks(key))) { lockMsg('비밀번호가 맞지 않습니다.'); return; }
+      S.key = key;
+      const raw = new Uint8Array(await crypto.subtle.exportKey('raw', key));
+      store.set('key.' + S.cfg.salt, btoa(String.fromCharCode(...raw)));
+      await afterUnlock();
+    } catch (err) { lockMsg('열지 못했습니다: ' + err.message); }
+    finally { btn.disabled = false; btn.textContent = '열기'; }
+  });
+
+  async function afterUnlock() {
+    S.meta = JSON.parse(await getText('meta.json'));
+    document.title = S.meta.title + ' · ' + S.meta.team + ' 파트 연습';
+    buildHome(); buildModes();
+    const want = decodeURIComponent(location.hash.slice(1));
+    if (S.meta.parts.some((p) => p.key === want)) openPart(want); else show('home');
+  }
+
+  function buildHome() {
+    $('#homeTitle').textContent = S.meta.title;
+    $('#homeSub').textContent = S.meta.team + ' 파트 연습 · ' + S.meta.bars + '마디 · ♩ = ' + S.meta.bpm;
+    const box = $('#partList'); box.innerHTML = '';
+    const last = store.get('part', null);
+    for (const p of S.meta.parts) {
+      const b = document.createElement('button');
+      b.innerHTML = '<span></span><small></small>';
+      b.firstChild.textContent = p.label; b.lastChild.textContent = p.key === last ? '최근 연습' : '';
+      b.addEventListener('click', () => openPart(p.key));
+      box.appendChild(b);
+    }
+  }
+  function buildModes() {
+    const nav = $('#modes'); nav.innerHTML = '';
+    for (const m of S.meta.modes) {
+      const b = document.createElement('button'); b.textContent = m.label; b.dataset.mode = m.key;
+      b.addEventListener('click', () => setMode(m.key));
+      nav.appendChild(b);
+    }
+  }
+
+  /* ---------- part, score ---------- */
+  async function openPart(key) {
+    S.part = key; store.set('part', key);
+    history.replaceState(null, '', '#' + key);
+    const p = S.meta.parts.find((x) => x.key === key);
+    $('#partName').textContent = p.label;
+    $('#songName').textContent = S.meta.title + ' · ' + S.meta.team;
+    S.view = 'part'; S.loop = null; S.loopArm = 0; updateLoopInfo();
+    S.layout = store.get('layout', null) || (window.innerWidth >= 700 ? 'wide' : 'narrow');
+    for (const [rel, url] of S.blobs) if (!rel.startsWith('audio/' + key + '_') && rel !== 'audio/full.mp3') { URL.revokeObjectURL(url); S.blobs.delete(rel); }
+    audio.pause(); S.ready = false; $('#play').disabled = true;
+    show('player'); setVh();
+    await loadScore();
+    await setMode(store.get('mode', 'focus'), true);
+  }
+
+  async function loadScore() {
+    const which = S.view === 'all' ? 'ALL' : S.part;
+    $('#loading').textContent = '악보를 불러오는 중…'; $('#loading').hidden = false;
+    try {
+      if (!S.times[which]) S.times[which] = JSON.parse(await getText('time_' + which + '.json'));
+      const svg = await getText('score_' + which + '_' + S.layout + '.svg');
+      const tm = S.times[which];
+      $('#score').innerHTML = svg;
+      if (which === 'ALL') {   // abc2xml writes each section mark into every part: keep the one above the top staff
+        for (const m of $('#score').querySelectorAll('g.measure')) [...m.querySelectorAll('g.reh')].slice(1).forEach((r) => r.remove());
+      }
+      S.notes = tm.notes; S.ons = tm.notes.map((n) => n[1]);
+      S.measures = tm.measures; S.mons = tm.measures.map((m) => m[2]);
+      S.els = new Map(); S.active = new Set(); S.cur = -2; S.mrect = null;
+      $('#view').textContent = S.view === 'all' ? '내 파트' : '전체 악보';
+      $('#size').textContent = S.layout === 'narrow' ? '작게' : '크게';
+      paintLoop();
+      $('#loading').hidden = true;
+      tick(true);
+    } catch (err) { $('#loading').textContent = '악보를 열지 못했습니다: ' + err.message; }
+  }
+  function el(id) {
+    let e = S.els.get(id);
+    if (e === undefined) { e = $('#score').querySelector('[data-id="' + id + '"]'); S.els.set(id, e); }
+    return e;
+  }
+  function rectIn(g, cls) {
+    const bb = g.getBBox(); const pad = Math.max(bb.height * 0.04, 30);
+    const r = document.createElementNS(SVGNS, 'rect');
+    r.setAttribute('x', bb.x - pad * 0.5); r.setAttribute('y', bb.y - pad);
+    r.setAttribute('width', bb.width + pad); r.setAttribute('height', bb.height + pad * 2);
+    r.setAttribute('rx', pad); r.setAttribute('class', cls);
+    g.insertBefore(r, g.firstChild);
+    return r;
+  }
+
+  /* ---------- audio ---------- */
+  const audioRel = (mode) => (mode === 'full' ? 'audio/full.mp3' : 'audio/' + S.part + '_' + mode + '.mp3');
+  async function audioUrl(rel) {
+    if (!S.cfg.encrypted) return 'data/' + rel;
+    if (S.blobs.has(rel)) return S.blobs.get(rel);
+    const url = URL.createObjectURL(new Blob([await getBytes(rel)], { type: 'audio/mpeg' }));
+    S.blobs.set(rel, url);
+    return url;
+  }
+  function applySrc(url, keepTime, wasPlaying) {
+    S.pendingSeek = keepTime; S.ready = false;
+    audio.defaultPlaybackRate = S.speed;
+    audio.src = url;
+    audio.preservesPitch = true; audio.webkitPreservesPitch = true;
+    audio.load();
+    $('#play').disabled = false;
+    if (wasPlaying) play();
+  }
+  async function setMode(mode, first) {
+    S.mode = mode; store.set('mode', mode);
+    for (const b of $('#modes').children) b.classList.toggle('on', b.dataset.mode === mode);
+    const keep = first ? 0 : (audio.currentTime || 0); const wasPlaying = !audio.paused;
+    const rel = audioRel(mode);
+    const cached = S.cfg.encrypted ? S.blobs.get(rel) : 'data/' + rel;
+    if (cached) { applySrc(cached, keep, wasPlaying); prefetch(); return; }
+    $('#loading').textContent = '음원을 불러오는 중…'; $('#loading').hidden = false;
+    try {
+      const url = await audioUrl(rel);
+      if (S.mode !== mode) return;
+      applySrc(url, keep, wasPlaying);
+    } catch (err) { $('#loading').textContent = '음원을 열지 못했습니다: ' + err.message; return; }
+    $('#loading').hidden = true;
+    prefetch();
+  }
+  let prefetching = false;
+  async function prefetch() {
+    if (prefetching) return; prefetching = true;
+    try {
+      for (const m of S.meta.modes) {
+        const rel = audioRel(m.key);
+        if (S.cfg.encrypted) { if (!S.blobs.has(rel)) await audioUrl(rel); }
+        else await fetch('data/' + rel).then((r) => r.blob()).catch(() => null);
+      }
+    } finally { prefetching = false; }
+  }
+  audio.addEventListener('loadedmetadata', () => {
+    if (S.pendingSeek != null) { try { audio.currentTime = S.pendingSeek; } catch (e) { /* retried on next seek */ } S.pendingSeek = null; }
+    audio.playbackRate = S.speed; S.ready = true;
+    $('#seek').max = String(audio.duration || S.meta.seconds);
+  });
+  let toastTimer = 0;
+  function toast(text) {
+    const t = $('#toast'); t.textContent = text; t.hidden = false;
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 3500);
+  }
+  async function play() {
+    if (!audio.src) return;
+    try { await audio.play(); }
+    catch (e) { if (e.name !== 'AbortError') toast('재생이 막혔습니다. ▶를 한 번 더 눌러 주세요.'); }
+  }
+  audio.addEventListener('play', () => { $('#play').textContent = '❚❚'; $('#play').setAttribute('aria-label', '일시정지'); wakeOn(); });
+  audio.addEventListener('pause', () => { $('#play').textContent = '▶'; $('#play').setAttribute('aria-label', '재생'); wakeOff(); });
+  async function wakeOn() {
+    try { if ('wakeLock' in navigator && !S.wake) { S.wake = await navigator.wakeLock.request('screen'); S.wake.addEventListener('release', () => { S.wake = null; }); } }
+    catch (e) { /* not supported */ }
+  }
+  function wakeOff() { try { if (S.wake) S.wake.release(); } catch (e) { /* ignore */ } S.wake = null; }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && !audio.paused) wakeOn(); });
+
+  /* ---------- time ---------- */
+  const scoreTime = () => (audio.currentTime || 0) - S.meta.countIn;
+  function seekScore(t) {
+    const a = Math.max(0, t + S.meta.countIn);
+    if (audio.readyState >= 1) audio.currentTime = a; else S.pendingSeek = a;
+    S.lastUser = 0;
+    tick(true, t);
+  }
+  function tick(force, tOverride) {
+    if (!S.meta || $('#player').hidden) return;
+    // 30 ms ahead: covers mp3 seek rounding at bar lines and the phone's audio output delay
+    const t = (tOverride != null ? tOverride : scoreTime()) + 0.03;
+    const want = new Set();
+    if (t >= 0) {
+      const i = upper(S.ons, t) - 1;
+      for (let j = i; j >= 0 && S.notes[j][1] > t - 8; j--) if (S.notes[j][2] > t) want.add(S.notes[j][0]);
+    }
+    for (const id of S.active) if (!want.has(id)) { const e = el(id); if (e) e.classList.remove('on'); }
+    for (const id of want) if (!S.active.has(id)) { const e = el(id); if (e) e.classList.add('on'); }
+    S.active = want;
+    const mi = t < 0 ? -1 : upper(S.mons, t) - 1;
+    if (mi !== S.cur || force) { S.cur = mi; markBar(mi); follow(force); }
+    else if (!audio.paused) follow(false);
+    if (S.loop && !audio.paused && (t >= S.loop.end || t < S.loop.start - 0.5)) seekScore(S.loop.start);
+    $('#barNow').textContent = mi < 0 ? '준비' : S.measures[mi][1] + '마디';
+    const dur = audio.duration || S.meta.seconds;
+    $('#timeNow').textContent = fmt(audio.currentTime) + ' / ' + fmt(dur);
+    if (!S.seeking) $('#seek').value = String(audio.currentTime || 0);
+  }
+  function markBar(mi) {
+    if (S.mrect) { S.mrect.remove(); S.mrect = null; }
+    if (mi < 0) return;
+    const g = el(S.measures[mi][0]);
+    if (g) S.mrect = rectIn(g, 'mhl');
+  }
+  function follow(force) {
+    const wrap = $('#scoreWrap'); const btn = $('#follow');
+    if (S.cur < 0) { if (force) wrap.scrollTo({ top: 0 }); btn.hidden = true; return; }
+    const g = el(S.measures[S.cur][0]); if (!g) return;
+    const r = g.getBoundingClientRect(); const c = wrap.getBoundingClientRect();
+    const inView = r.top >= c.top + c.height * 0.06 && r.bottom <= c.top + c.height * 0.82;
+    if (inView) { btn.hidden = true; return; }
+    if (!force && performance.now() - S.lastUser < 3500) {
+      btn.style.bottom = ($('.bar.bottom').getBoundingClientRect().height + 14) + 'px';
+      btn.hidden = audio.paused; return;
+    }
+    const top = wrap.scrollTop + (r.top - c.top) - c.height * 0.16;
+    wrap.scrollTo({ top, behavior: force ? 'auto' : 'smooth' });
+    btn.hidden = true;
+  }
+  function frame() { tick(false); requestAnimationFrame(frame); }
+
+  /* ---------- loop ---------- */
+  function paintLoop() {
+    for (const r of document.querySelectorAll('#score rect.lhl')) r.remove();
+    let a = -1, b = -1;
+    if (S.loop) { a = S.loop.a; b = S.loop.b; } else if (S.loopArm === 2) { a = b = S.loopA; }
+    for (let i = a; i >= 0 && i <= b; i++) { const g = el(S.measures[i][0]); if (g) rectIn(g, 'lhl'); }
+    if (S.mrect) { const g = S.mrect.parentNode; S.mrect.remove(); S.mrect = g ? rectIn(g, 'mhl') : null; }
+  }
+  function updateLoopInfo() {
+    const box = $('#loopInfo'); $('#loop').classList.toggle('on', !!(S.loop || S.loopArm));
+    if (!S.loop && !S.loopArm) { box.hidden = true; return; }
+    box.hidden = false;
+    const n = (i) => S.measures[i][1];
+    box.textContent = S.loop ? n(S.loop.a) + '–' + n(S.loop.b) + '마디 반복 중'
+      : S.loopArm === 1 ? '반복할 첫 마디를 악보에서 누르세요' : n(S.loopA) + '마디부터, 끝 마디를 누르세요';
+    const x = document.createElement('button'); x.textContent = S.loop ? '해제' : '취소';
+    x.addEventListener('click', () => { S.loop = null; S.loopArm = 0; paintLoop(); updateLoopInfo(); });
+    box.appendChild(x);
+  }
+  function pickLoopBar(mi) {
+    if (S.loopArm === 1) { S.loopA = mi; S.loopArm = 2; paintLoop(); updateLoopInfo(); return; }
+    let a = S.loopA, b = mi; if (b < a) [a, b] = [b, a];
+    const end = b + 1 < S.measures.length ? S.measures[b + 1][2] : S.meta.seconds - S.meta.countIn;
+    S.loop = { a, b, start: S.measures[a][2], end };
+    S.loopArm = 0; paintLoop(); updateLoopInfo(); seekScore(S.loop.start);
+  }
+
+  /* ---------- controls ---------- */
+  $('#play').addEventListener('click', () => { if (audio.paused) play(); else audio.pause(); });
+  $('#toStart').addEventListener('click', () => seekScore(S.loop ? S.loop.start : -S.meta.countIn));
+  $('#prevBar').addEventListener('click', () => {
+    const t = scoreTime(); let mi = upper(S.mons, t) - 1;
+    if (mi >= 0 && t - S.mons[mi] < 0.8) mi--;
+    seekScore(mi >= 0 ? S.mons[mi] : -S.meta.countIn);
+  });
+  $('#nextBar').addEventListener('click', () => { const mi = upper(S.mons, scoreTime()); if (mi < S.mons.length) seekScore(S.mons[mi]); });
+  $('#loop').addEventListener('click', () => {
+    if (S.loop || S.loopArm) { S.loop = null; S.loopArm = 0; } else S.loopArm = 1;
+    paintLoop(); updateLoopInfo();
+  });
+  $('#speed').addEventListener('click', () => {
+    S.speed = SPEEDS[(SPEEDS.indexOf(S.speed) + 1) % SPEEDS.length];
+    audio.defaultPlaybackRate = S.speed; audio.playbackRate = S.speed;
+    $('#speed').textContent = '속도 ' + S.speed.toFixed(1) + '×';
+  });
+  const seek = $('#seek');
+  seek.addEventListener('input', () => { S.seeking = true; $('#timeNow').textContent = fmt(+seek.value) + ' / ' + fmt(audio.duration || S.meta.seconds); });
+  seek.addEventListener('change', () => { S.seeking = false; seekScore(+seek.value - S.meta.countIn); });
+  $('#view').addEventListener('click', () => { S.view = S.view === 'all' ? 'part' : 'all'; loadScore(); });
+  $('#size').addEventListener('click', () => { S.layout = S.layout === 'narrow' ? 'wide' : 'narrow'; store.set('layout', S.layout); loadScore(); });
+  $('#back').addEventListener('click', () => { audio.pause(); history.replaceState(null, '', location.pathname + location.search); buildHome(); show('home'); });
+  $('#follow').addEventListener('click', () => { S.lastUser = 0; follow(true); });
+  function barAt(x, y) {   // empty staff space is not a hit target in SVG, so find the bar by its box
+    let best = -1, bestD = Infinity;
+    for (let i = 0; i < S.measures.length; i++) {
+      const g = el(S.measures[i][0]); if (!g) continue;
+      const r = g.getBoundingClientRect();
+      if (y < r.top - 8 || y > r.bottom + 8) continue;
+      const d = x < r.left ? r.left - x : x > r.right ? x - r.right : 0;
+      const score = d * 1000 + Math.abs(x - (r.left + r.right) / 2);   // inside beats near; then the nearer centre
+      if (d <= 24 && score < bestD) { bestD = score; best = i; }
+    }
+    return best;
+  }
+  $('#score').addEventListener('click', (e) => {
+    const mi = barAt(e.clientX, e.clientY); if (mi < 0) return;
+    if (S.loopArm) pickLoopBar(mi); else seekScore(S.measures[mi][2]);
+  });
+  const touched = () => { S.lastUser = performance.now(); };
+  for (const ev of ['touchstart', 'wheel', 'mousedown']) $('#scoreWrap').addEventListener(ev, touched, { passive: true });
+  document.addEventListener('keydown', (e) => {
+    if ($('#player').hidden || e.target.tagName === 'INPUT') return;
+    if (e.code === 'Space') { e.preventDefault(); $('#play').click(); }
+    else if (e.code === 'ArrowLeft') $('#prevBar').click();
+    else if (e.code === 'ArrowRight') $('#nextBar').click();
+  });
+  window.addEventListener('hashchange', () => {
+    const want = decodeURIComponent(location.hash.slice(1));
+    if (S.meta && want !== S.part && S.meta.parts.some((p) => p.key === want)) openPart(want);
+  });
+
+  boot().then(() => requestAnimationFrame(frame));
+})();

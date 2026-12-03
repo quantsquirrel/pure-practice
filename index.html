@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#8e2350">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="PURE 연습">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="style.css">
+<title>PURE 파트 연습</title>
+</head>
+<body>
+
+<section id="lock" class="screen" hidden>
+  <img class="logo" src="icons/icon-512.png" alt="">
+  <h1>PURE 파트 연습</h1>
+  <p class="muted">팀 비밀번호를 넣어 주세요. 이 폰에서는 한 번만 넣으면 됩니다.</p>
+  <form id="lockForm">
+    <input id="pw" type="password" autocomplete="current-password" placeholder="비밀번호" required>
+    <button type="submit" class="primary">열기</button>
+  </form>
+  <p id="lockMsg" class="error" hidden></p>
+</section>
+
+<section id="home" class="screen" hidden>
+  <img class="logo" src="icons/icon-512.png" alt="">
+  <h1 id="homeTitle"></h1>
+  <p class="muted" id="homeSub"></p>
+  <div id="partList" class="partlist"></div>
+  <p class="tip">파트를 누르면 악보와 연습 음원이 함께 열립니다. 재생하면 지금 부를 음에 색이 들어오고 악보가 따라 내려갑니다.
+    마디를 누르면 그 마디로 이동합니다.<br>Safari 공유 버튼의 '홈 화면에 추가'를 누르면 앱처럼 열 수 있어요.</p>
+</section>
+
+<section id="player" class="screen" hidden>
+  <header class="bar top">
+    <button id="back" class="ghost" aria-label="파트 고르기">‹ 파트</button>
+    <div class="title"><b id="partName"></b><span id="songName"></span></div>
+    <button id="size" class="ghost" aria-label="악보 크기">작게</button>
+    <button id="view" class="ghost">전체 악보</button>
+  </header>
+  <nav id="modes" class="seg"></nav>
+  <main id="scoreWrap">
+    <div id="loading" class="loading">악보를 불러오는 중…</div>
+    <div id="score"></div>
+  </main>
+  <button id="follow" class="follow" hidden>● 지금 부르는 곳으로</button>
+  <div id="toast" class="toast" hidden></div>
+  <footer class="bar bottom">
+    <div class="row info">
+      <span id="barNow" class="barnow">준비</span>
+      <span id="timeNow" class="muted">0:00 / 0:00</span>
+      <button id="speed" class="ghost small">속도 1.0×</button>
+    </div>
+    <input id="seek" type="range" min="0" max="100" step="0.05" value="0" aria-label="재생 위치">
+    <div class="row buttons">
+      <button id="toStart" class="ghost" aria-label="처음으로">처음</button>
+      <button id="prevBar" class="ghost" aria-label="앞 마디">◀ 마디</button>
+      <button id="play" class="play" aria-label="재생">▶</button>
+      <button id="nextBar" class="ghost" aria-label="다음 마디">마디 ▶</button>
+      <button id="loop" class="ghost" aria-label="구간 반복">구간</button>
+    </div>
+    <div id="loopInfo" class="loopinfo" hidden></div>
+  </footer>
+</section>
+
+<audio id="audio" preload="auto" playsinline></audio>
+<script src="app.js"></script>
+</body>
+</html>
