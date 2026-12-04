@@ -137,7 +137,8 @@
     S.view = 'part'; S.loop = null; S.loopArm = 0; updateLoopInfo();
     S.layout = store.get('layout', null) || (window.innerWidth >= 700 ? 'wide' : 'narrow');
     for (const [rel, url] of S.blobs) if (!rel.startsWith('audio/' + key + '_') && rel !== 'audio/full.mp3') { URL.revokeObjectURL(url); S.blobs.delete(rel); }
-    audio.pause(); S.ready = false; $('#play').disabled = true;
+    audio.pause(); S.ready = false; $('#play').disabled = true; modeSeq++;   // an audio file of the last part still coming is dropped
+    $('#seek').max = String(S.meta.seconds);   // until the audio says its length: a tap past 100 s is not held at the end
     show('player'); setVh();
     await loadScore();
     await setMode(store.get('mode', 'focus'), true);
@@ -181,6 +182,13 @@
 
   /* ---------- audio ---------- */
   const audioRel = (mode) => (mode === 'full' ? 'audio/full.mp3' : 'audio/' + S.part + '_' + mode + '.mp3');
+  const AUDIO_LOADING = '음원을 불러오는 중…', AUDIO_FAIL = '음원을 열지 못했습니다: ';
+  let modeSeq = 0;   // the latest audio choice (a mode, or a part opened); a slower earlier fetch must not touch the page
+  function audioCover(text) {   // the cover over the score while an audio file is fetched; a score message is left alone
+    const l = $('#loading');
+    if (text) { l.textContent = text; l.hidden = false; }
+    else if (l.textContent === AUDIO_LOADING || l.textContent.startsWith(AUDIO_FAIL)) l.hidden = true;
+  }
   async function audioUrl(rel) {
     if (!S.cfg.encrypted) return 'data/' + rel;
     if (S.blobs.has(rel)) return S.blobs.get(rel);
@@ -198,20 +206,20 @@
     if (wasPlaying) play();
   }
   async function setMode(mode, first) {
+    const seq = ++modeSeq;
     S.mode = mode; store.set('mode', mode);
     for (const b of $('#modes').children) b.classList.toggle('on', b.dataset.mode === mode);
-    const keep = first ? 0 : (audio.currentTime || 0); const wasPlaying = !audio.paused;
+    // where to carry on is read when the new file is put in, not when the button was pressed: a sealed file still being
+    // fetched leaves the old one playing meanwhile
+    const apply = (url) => { audioCover(''); applySrc(url, first ? 0 : audioTime(), !audio.paused); prefetch(); };
     const rel = audioRel(mode);
     const cached = S.cfg.encrypted ? S.blobs.get(rel) : 'data/' + rel;
-    if (cached) { applySrc(cached, keep, wasPlaying); prefetch(); return; }
-    $('#loading').textContent = '음원을 불러오는 중…'; $('#loading').hidden = false;
-    try {
-      const url = await audioUrl(rel);
-      if (S.mode !== mode) return;
-      applySrc(url, keep, wasPlaying);
-    } catch (err) { $('#loading').textContent = '음원을 열지 못했습니다: ' + err.message; return; }
-    $('#loading').hidden = true;
-    prefetch();
+    if (cached) { apply(cached); return; }
+    audioCover(AUDIO_LOADING);
+    let url;
+    try { url = await audioUrl(rel); }
+    catch (err) { if (seq === modeSeq) audioCover(AUDIO_FAIL + err.message); return; }
+    if (seq === modeSeq) apply(url);
   }
   let prefetching = false;
   async function prefetch() {
@@ -219,7 +227,7 @@
     try {
       for (const m of S.meta.modes) {
         const rel = audioRel(m.key);
-        if (S.cfg.encrypted) { if (!S.blobs.has(rel)) await audioUrl(rel); }
+        if (S.cfg.encrypted) { if (!S.blobs.has(rel)) await audioUrl(rel).catch(() => null); }   // fetched again when chosen
         else await fetch('data/' + rel).then((r) => r.blob()).catch(() => null);
       }
     } finally { prefetching = false; }
@@ -249,10 +257,13 @@
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && !audio.paused) wakeOn(); });
 
   /* ---------- time ---------- */
-  const scoreTime = () => (audio.currentTime || 0) - S.meta.countIn;
+  // the time the page shows: a seek waiting for the file to load (a new audio mode, or a tap before the first load)
+  // counts already, so the bar box does not jump to the start meanwhile
+  const audioTime = () => (S.pendingSeek != null ? S.pendingSeek : (audio.currentTime || 0));
+  const scoreTime = () => audioTime() - S.meta.countIn;
   function seekScore(t) {
     const a = Math.max(0, t + S.meta.countIn);
-    if (audio.readyState >= 1) audio.currentTime = a; else S.pendingSeek = a;
+    if (audio.readyState >= 1) { audio.currentTime = a; S.pendingSeek = null; } else S.pendingSeek = a;
     S.lastUser = 0;
     tick(true, t);
   }
@@ -260,6 +271,9 @@
     if (!S.meta || $('#player').hidden) return;
     // 30 ms ahead: covers mp3 seek rounding at bar lines and the phone's audio output delay
     const t = (tOverride != null ? tOverride : scoreTime()) + 0.03;
+    // past the loop: go back first and let that seek draw the frame (drawing this one after it left the bar label of
+    // the time outside the loop on screen)
+    if (S.loop && !audio.paused && (t >= S.loop.end || t < S.loop.start - 0.5)) { seekScore(S.loop.start); return; }
     const want = new Set();
     if (t >= 0) {
       const i = upper(S.ons, t) - 1;
@@ -271,11 +285,10 @@
     const mi = t < 0 ? -1 : upper(S.mons, t) - 1;
     if (mi !== S.cur || force) { S.cur = mi; markBar(mi); follow(force); }
     else if (!audio.paused) follow(false);
-    if (S.loop && !audio.paused && (t >= S.loop.end || t < S.loop.start - 0.5)) seekScore(S.loop.start);
     $('#barNow').textContent = mi < 0 ? '준비' : S.measures[mi][1] + '마디';
     const dur = audio.duration || S.meta.seconds;
-    $('#timeNow').textContent = fmt(audio.currentTime) + ' / ' + fmt(dur);
-    if (!S.seeking) $('#seek').value = String(audio.currentTime || 0);
+    $('#timeNow').textContent = fmt(audioTime()) + ' / ' + fmt(dur);
+    if (!S.seeking) $('#seek').value = String(audioTime());
   }
   function markBar(mi) {
     if (S.mrect) { S.mrect.remove(); S.mrect = null; }
@@ -288,17 +301,26 @@
     if (S.cur < 0) { if (force) wrap.scrollTo({ top: 0 }); btn.hidden = true; return; }
     const g = el(S.measures[S.cur][0]); if (!g) return;
     const r = g.getBoundingClientRect(); const c = wrap.getBoundingClientRect();
-    const inView = r.top >= c.top + c.height * 0.06 && r.bottom <= c.top + c.height * 0.82;
+    // in view: inside the band from 6% to 82% of the score area, or as far into it as scrolling can bring it (the first
+    // system at the top, the last at the bottom); a bar taller than the band (full score) only needs its top in the band
+    const hi = c.top + c.height * 0.06, lo = c.top + c.height * 0.82;
+    const atTop = wrap.scrollTop <= 1, atEnd = wrap.scrollTop + wrap.clientHeight >= wrap.scrollHeight - 1;
+    const topOk = r.top >= hi || (atTop && r.top >= c.top);
+    const bottomOk = r.bottom <= lo || (atEnd && r.bottom <= c.bottom) || (r.height > lo - hi && r.top <= c.top + c.height * 0.3);
+    const inView = topOk && bottomOk;
     if (inView) { btn.hidden = true; return; }
     if (!force && performance.now() - S.lastUser < 3500) {
-      btn.style.bottom = ($('.bar.bottom').getBoundingClientRect().height + 14) + 'px';
+      btn.style.bottom = ($('footer.dock').getBoundingClientRect().height + 14) + 'px';   // just above the bottom dock
       btn.hidden = audio.paused; return;
     }
     const top = wrap.scrollTop + (r.top - c.top) - c.height * 0.16;
     wrap.scrollTo({ top, behavior: force ? 'auto' : 'smooth' });
     btn.hidden = true;
   }
-  function frame() { tick(false); requestAnimationFrame(frame); }
+  function frame() {
+    requestAnimationFrame(frame);   // book the next frame first: an error in this one must not stop the page following the audio
+    tick(false);
+  }
 
   /* ---------- loop ---------- */
   function paintLoop() {
