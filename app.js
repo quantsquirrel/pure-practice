@@ -136,7 +136,7 @@
     $('#songName').textContent = S.meta.title;
     S.view = 'part'; S.loop = null; S.loopArm = 0; updateLoopInfo();
     S.layout = store.get('layout', null) || (window.innerWidth >= 700 ? 'wide' : 'narrow');
-    for (const [rel, url] of S.blobs) if (!rel.startsWith('audio/' + key + '_') && rel !== 'audio/full.mp3') { URL.revokeObjectURL(url); S.blobs.delete(rel); }
+    for (const [rel, url] of S.blobs) if (!rel.startsWith('audio/' + key + '_') && !rel.startsWith('audio/full.')) { URL.revokeObjectURL(url); S.blobs.delete(rel); }
     audio.pause(); S.ready = false; $('#play').disabled = true; modeSeq++;   // an audio file of the last part still coming is dropped
     $('#seek').max = String(S.meta.seconds);   // until the audio says its length: a tap past 100 s is not held at the end
     show('player'); setVh();
@@ -181,7 +181,8 @@
   }
 
   /* ---------- audio ---------- */
-  const audioRel = (mode) => (mode === 'full' ? 'audio/full.mp3' : 'audio/' + S.part + '_' + mode + '.mp3');
+  // AAC in MP4 (meta.json 'audio': 'm4a'), which seeks to the sample; a site built before that has VBR MP3
+  const audioRel = (mode) => (mode === 'full' ? 'audio/full' : 'audio/' + S.part + '_' + mode) + '.' + (S.meta.audio || 'mp3');
   const AUDIO_LOADING = '음원을 불러오는 중…', AUDIO_FAIL = '음원을 열지 못했습니다: ';
   let modeSeq = 0;   // the latest audio choice (a mode, or a part opened); a slower earlier fetch must not touch the page
   function audioCover(text) {   // the cover over the score while an audio file is fetched; a score message is left alone
@@ -192,7 +193,7 @@
   async function audioUrl(rel) {
     if (!S.cfg.encrypted) return 'data/' + rel;
     if (S.blobs.has(rel)) return S.blobs.get(rel);
-    const url = URL.createObjectURL(new Blob([await getBytes(rel)], { type: 'audio/mpeg' }));
+    const url = URL.createObjectURL(new Blob([await getBytes(rel)], { type: rel.endsWith('.m4a') ? 'audio/mp4' : 'audio/mpeg' }));
     S.blobs.set(rel, url);
     return url;
   }
@@ -267,17 +268,23 @@
     S.lastUser = 0;
     tick(true, t);
   }
+  // the full score while the singer hears their own part ("my part louder", "my part only"): only that part's notes
+  // light up (time_ALL.json gives each note its part; a site built before that has none and lights every part)
+  const ownOnly = () => (S.view === 'all' && (S.mode === 'focus' || S.mode === 'solo') ? S.part : null);
   function tick(force, tOverride) {
     if (!S.meta || $('#player').hidden) return;
-    // 30 ms ahead: covers mp3 seek rounding at bar lines and the phone's audio output delay
+    // 30 ms ahead: covers seek rounding at bar lines and the phone's audio output delay
     const t = (tOverride != null ? tOverride : scoreTime()) + 0.03;
     // past the loop: go back first and let that seek draw the frame (drawing this one after it left the bar label of
     // the time outside the loop on screen)
     if (S.loop && !audio.paused && (t >= S.loop.end || t < S.loop.start - 0.5)) { seekScore(S.loop.start); return; }
-    const want = new Set();
+    const want = new Set(); const only = ownOnly();
     if (t >= 0) {
       const i = upper(S.ons, t) - 1;
-      for (let j = i; j >= 0 && S.notes[j][1] > t - 8; j--) if (S.notes[j][2] > t) want.add(S.notes[j][0]);
+      for (let j = i; j >= 0 && S.notes[j][1] > t - 8; j--) {
+        const n = S.notes[j];
+        if (n[2] > t && (!only || !n[3] || n[3] === only)) want.add(n[0]);
+      }
     }
     for (const id of S.active) if (!want.has(id)) { const e = el(id); if (e) e.classList.remove('on'); }
     for (const id of want) if (!S.active.has(id)) { const e = el(id); if (e) e.classList.add('on'); }
