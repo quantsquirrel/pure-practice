@@ -44,6 +44,25 @@
 
 <section id="home" class="screen" hidden>
   <div id="homeIn"></div>
+  <div id="together" class="home together" hidden>
+    <h2 class="tg-head">함께 연습</h2>
+    <p class="tip">리더 폰이 재생을 누르면 방에 들어온 폰이 모두 같은 자리부터 각자 고른 파트를 재생합니다. 같은 와이파이에서 쓰고, 아이폰은 무음 모드를 꺼 주세요.</p>
+    <p id="tgMsg" class="error tg-msg" hidden></p>
+    <div id="tgIdle" class="tg-row">
+      <button id="tgOpen" class="tg-btn">방 열기(리더)</button>
+      <button id="tgJoin" class="tg-btn">방 들어가기</button>
+    </div>
+    <form id="tgForm" class="tg-row" hidden>
+      <input id="tgCode" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="방 코드 4자리" aria-label="방 코드 4자리">
+      <button type="submit" class="tg-btn go">들어가기</button>
+      <button type="button" id="tgCancel" class="tg-btn">취소</button>
+    </form>
+    <div id="tgRoom" hidden>
+      <p id="tgText" class="tg-text"></p>
+      <p class="tg-sub">위 목록에서 내 파트를 고르세요.</p>
+      <button id="tgLeave" class="tg-btn">방 나가기</button>
+    </div>
+  </div>
 </section>
 
 <section id="player" class="screen" hidden>
@@ -54,12 +73,20 @@
     <button id="view" class="tool">전체 악보</button>
   </header>
   <nav id="modes" class="seg" aria-label="음원 고르기"></nav>
+  <div id="roomBar" class="roombar" hidden>
+    <span id="roomText" class="roomtext"></span>
+    <button id="roomReady" class="roombtn go" hidden>준비</button>
+    <button id="roomLeave" class="roombtn">나가기</button>
+    <span id="roomHint" class="roomsub" hidden>준비를 누르면 소리가 켜집니다. 아이폰은 무음 모드를 꺼 주세요.</span>
+    <span id="roomDiag" class="roomsub"></span>
+  </div>
   <main id="scoreWrap">
     <div id="loading" class="loading">악보를 불러오는 중…</div>
     <div id="score"></div>
   </main>
   <button id="follow" class="follow" hidden>지금 부르는 곳으로</button>
   <div id="toast" class="toast" hidden></div>
+  <div id="soon" class="soon" hidden>곧 시작</div>
   <footer class="dock">
     <input id="seek" type="range" min="0" max="100" step="0.05" value="0" aria-label="재생 위치">
     <div class="row info">
@@ -82,6 +109,8 @@
 </section>
 
 <audio id="audio" preload="auto" playsinline></audio>
+<script src="vendor/peerjs-1.5.5.min.js"></script>
+<script src="together.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

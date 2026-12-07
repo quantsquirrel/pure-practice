@@ -1,7 +1,9 @@
 'use strict';
 /* PURE part practice page. One <audio> plays the chosen mix; every frame the current notes of the engraved score
    (Verovio SVG, notes found by data-id) are coloured, the current bar gets a background, and the page follows along.
-   With an encrypted build, every data file is AES-GCM sealed and opened here with the team password. */
+   With an encrypted build, every data file is AES-GCM sealed and opened here with the team password.
+   In a together room (together.js) the sound comes from Web Audio at the room's booked time instead of the <audio>
+   element; the page then reads the time, the playing state and the start from that engine (S.room set). */
 (() => {
   const $ = (s) => document.querySelector(s);
   const audio = $('#audio');
@@ -11,6 +13,7 @@
     cfg: null, key: null, meta: null, part: null, view: 'part', mode: 'focus', layout: 'narrow', speed: 1,
     notes: [], ons: [], measures: [], mons: [], times: {}, els: new Map(), active: new Set(), cur: -2, mrect: null,
     loop: null, loopArm: 0, loopA: -1, lastUser: 0, pendingSeek: null, blobs: new Map(), wake: null, seeking: false, ready: false,
+    room: null, eng: new PureTogether.Engine(), tpos: 0,   // together: the room, its sound, where the song stands when silent
   };
   const store = {
     get(k, d) { try { const v = localStorage.getItem('pure.' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
@@ -99,7 +102,7 @@
   async function afterUnlock() {
     S.meta = JSON.parse(await getText('meta.json'));
     document.title = S.meta.title + ' · ' + S.meta.team + ' 파트 연습';
-    buildHome(); buildModes();
+    buildHome(); buildModes(); $('#together').hidden = false; render();
     const want = decodeURIComponent(location.hash.slice(1));
     if (S.meta.parts.some((p) => p.key === want)) openPart(want); else show('home');
   }
@@ -210,6 +213,7 @@
     const seq = ++modeSeq;
     S.mode = mode; store.set('mode', mode);
     for (const b of $('#modes').children) b.classList.toggle('on', b.dataset.mode === mode);
+    if (S.room) { loadTogether(seq); return; }
     // where to carry on is read when the new file is put in, not when the button was pressed: a sealed file still being
     // fetched leaves the old one playing meanwhile
     const apply = (url) => { audioCover(''); applySrc(url, first ? 0 : audioTime(), !audio.paused); prefetch(); };
@@ -255,14 +259,16 @@
     catch (e) { /* not supported */ }
   }
   function wakeOff() { try { if (S.wake) S.wake.release(); } catch (e) { /* ignore */ } S.wake = null; }
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && !audio.paused) wakeOn(); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && (!audio.paused || S.room)) wakeOn(); });
 
   /* ---------- time ---------- */
   // the time the page shows: a seek waiting for the file to load (a new audio mode, or a tap before the first load)
   // counts already, so the bar box does not jump to the start meanwhile
-  const audioTime = () => (S.pendingSeek != null ? S.pendingSeek : (audio.currentTime || 0));
+  const audioTime = () => (S.room ? togetherTime() : S.pendingSeek != null ? S.pendingSeek : (audio.currentTime || 0));
+  const paused = () => (S.room ? !S.eng.at : audio.paused);
   const scoreTime = () => audioTime() - S.meta.countIn;
   function seekScore(t) {
+    if (S.room) { groupSeek(t); return; }
     const a = Math.max(0, t + S.meta.countIn);
     if (audio.readyState >= 1) { audio.currentTime = a; S.pendingSeek = null; } else S.pendingSeek = a;
     S.lastUser = 0;
@@ -291,7 +297,7 @@
     S.active = want;
     const mi = t < 0 ? -1 : upper(S.mons, t) - 1;
     if (mi !== S.cur || force) { S.cur = mi; markBar(mi); follow(force); }
-    else if (!audio.paused) follow(false);
+    else if (!paused()) follow(false);
     $('#barNow').textContent = mi < 0 ? '준비' : S.measures[mi][1] + '마디';
     const dur = audio.duration || S.meta.seconds;
     $('#timeNow').textContent = fmt(audioTime()) + ' / ' + fmt(dur);
@@ -318,7 +324,7 @@
     if (inView) { btn.hidden = true; return; }
     if (!force && performance.now() - S.lastUser < 3500) {
       btn.style.bottom = ($('footer.dock').getBoundingClientRect().height + 14) + 'px';   // just above the bottom dock
-      btn.hidden = audio.paused; return;
+      btn.hidden = paused(); return;
     }
     const top = wrap.scrollTop + (r.top - c.top) - c.height * 0.16;
     wrap.scrollTo({ top, behavior: force ? 'auto' : 'smooth' });
@@ -326,6 +332,7 @@
   }
   function frame() {
     requestAnimationFrame(frame);   // book the next frame first: an error in this one must not stop the page following the audio
+    if (S.room) { S.eng.sample(); S.eng.track(); roomFrame(); }
     tick(false);
   }
 
@@ -357,7 +364,10 @@
   }
 
   /* ---------- controls ---------- */
-  $('#play').addEventListener('click', () => { if (audio.paused) play(); else audio.pause(); });
+  $('#play').addEventListener('click', () => {
+    if (S.room) { if (S.room.role === 'leader') { if (S.room.plan) groupStop(); else groupPlay(); } return; }
+    if (audio.paused) play(); else audio.pause();
+  });
   $('#toStart').addEventListener('click', () => seekScore(S.loop ? S.loop.start : -S.meta.countIn));
   $('#prevBar').addEventListener('click', () => {
     const t = scoreTime(); let mi = upper(S.mons, t) - 1;
@@ -394,6 +404,7 @@
     return best;
   }
   $('#score').addEventListener('click', (e) => {
+    if (S.room && S.room.role !== 'leader') return;   // the leader picks where everyone starts
     const mi = barAt(e.clientX, e.clientY); if (mi < 0) return;
     if (S.loopArm) pickLoopBar(mi); else seekScore(S.measures[mi][2]);
   });
@@ -409,6 +420,150 @@
     const want = decodeURIComponent(location.hash.slice(1));
     if (S.meta && want !== S.part && S.meta.parts.some((p) => p.key === want)) openPart(want);
   });
+
+  /* ---------- together (동시시작, together.js) ---------- */
+  // where the room's song is now: the sound this phone plays, else the room's timeline (a phone not ready yet still
+  // follows), else where it stopped
+  function togetherTime() {
+    const p = S.eng.position(); if (p != null) return p;
+    const r = S.room, at = r.localAt();
+    if (at != null && PureTogether.now() > at) return Math.min(S.meta.seconds, r.plan.pos + (PureTogether.now() - at) / 1000);
+    return r.plan ? r.plan.pos : S.tpos;
+  }
+  async function loadTogether(seq) {   // the chosen file decoded into the engine, then onto the room's timeline
+    S.eng.drop(); render();
+    const rel = audioRel(S.mode);
+    audioCover(AUDIO_LOADING);
+    try {
+      const bytes = S.blobs.has(rel) ? await (await fetch(S.blobs.get(rel))).arrayBuffer() : await getBytes(rel);
+      if (seq !== modeSeq || !S.room) return;
+      if (!(await S.eng.load(bytes)) || seq !== modeSeq || !S.room) return;
+    } catch (err) { if (seq === modeSeq) audioCover(AUDIO_FAIL + err.message); return; }
+    audioCover('');
+    joinPlan();
+  }
+  function joinPlan() {   // book this phone's sound on the room's timeline, if it can sound now (late: further on)
+    const r = S.room;
+    if (r && r.plan && S.eng.buf && S.eng.ready()) S.eng.play(r.localAt(), r.plan.pos);
+    render();
+  }
+  async function groupPlay() {   // leader: every phone from S.tpos, a moment from now
+    if (!(await S.eng.wake())) { toast('소리를 켜지 못했습니다. ▶를 한 번 더 눌러 주세요.'); render(); return; }
+    if (!S.room || !S.eng.buf) return;
+    S.room.start(S.tpos);
+    joinPlan();
+  }
+  function groupStop() { S.tpos = audioTime(); S.room.halt(); S.eng.stop(); render(); }
+  function groupSeek(t) {   // leader: a bar, ◀ ▶, 처음 or the seek bar sets where everyone starts; playing, all start there anew
+    if (S.room.role !== 'leader') return;
+    S.tpos = Math.max(0, t + S.meta.countIn); S.lastUser = 0;
+    if (S.room.plan) { S.room.plan = null; S.eng.stop(); groupPlay(); }
+    tick(true, t);
+  }
+  S.eng.onend = () => { S.tpos = S.eng.buf ? S.eng.buf.duration : S.meta.seconds; if (S.room) S.room.plan = null; render(); };
+  S.eng.onstate = () => render();
+  function enterRoom(role, code) {
+    audio.pause(); S.loop = null; S.loopArm = 0; S.tpos = 0; $('#tgMsg').hidden = true;
+    const r = S.room = new PureTogether.Room(role, () => { if (S.room === r) roomChanged(); });
+    r.onPlay = joinPlan;
+    r.onStop = () => { S.tpos = audioTime(); S.eng.stop(); render(); };
+    r.onHold = () => { S.eng.stop(); render(); };
+    if (role === 'leader') r.open(); else r.join(code);
+    wakeOn(); render();
+  }
+  function roomChanged() {
+    const r = S.room;
+    if (r.state === 'failed') {   // back to where the singer was, with what went wrong and what to try
+      S.room = null; S.eng.drop(); wakeOff();
+      const m = $('#tgMsg'); m.hidden = false;
+      m.textContent = r.fail === 'nosuch' ? '방 ' + r.code + '을 찾지 못했습니다. 코드와 와이파이를 확인하고 다시 시도해 주세요.'
+        : r.fail === 'browser' ? '이 브라우저는 함께 연습을 지원하지 않습니다. Safari나 Chrome으로 열어 주세요.'
+        : r.fail === 'open' ? '방을 열지 못했습니다. 같은 와이파이(인터넷)에 연결됐는지 확인하고 다시 시도해 주세요.'
+        : '연결하지 못했습니다. 같은 와이파이인지 확인하고 다시 시도해 주세요.';
+      if (r.role !== 'leader') { $('#tgForm').hidden = false; $('#tgCode').value = r.code; }
+      if (!$('#player').hidden) { buildHome(); show('home'); }
+    }
+    render();
+  }
+  function leaveRoom() {
+    const pos = audioTime(); const r = S.room;
+    S.room = null; r.close(); S.eng.drop(); wakeOff();
+    $('#tgForm').hidden = true;
+    $('#play').classList.remove('is-playing'); $('#play').setAttribute('aria-label', '재생');
+    if (!$('#player').hidden) { S.pendingSeek = pos; setMode(S.mode); }   // alone again, from where the room was
+    render();
+  }
+  let roomShown = '';
+  function roomFrame() {   // the "곧 시작" cover and the room line move with time, not with events
+    const k = roomLine() + '|' + soon() + '|' + $('#player').hidden + '|' + roomDiag();
+    if (k !== roomShown) render();
+  }
+  function soon() {   // booked and not heard yet, or the room's start still ahead
+    const r = S.room; if (!r || !r.plan) return false;
+    if (S.eng.at) return !S.eng.started();
+    return PureTogether.now() < r.localAt();
+  }
+  function roomLine() {
+    const r = S.room, e = S.eng; if (!r) return '';
+    const playing = e.at && e.started();
+    if (r.role === 'leader') {
+      if (r.state === 'opening') return '방을 여는 중…';
+      return '방 ' + r.code + ' · 들어온 폰 ' + r.count() + '대' + (soon() ? ' · 곧 시작' : playing ? ' · 재생 중' : '');
+    }
+    if (r.state === 'joining') return '방 ' + r.code + '에 들어가는 중…';
+    if (r.state === 'lost') return '리더와 끊김' + (playing ? ' · 곡은 끝까지 나옵니다' : '');
+    if (!e.ready()) return '방 ' + r.code + ' · 준비를 눌러 주세요';
+    if (!e.buf) return '방 ' + r.code + ' · 음원을 불러오는 중…';
+    if (soon()) return '곧 시작';
+    if (playing) return '방 ' + r.code + ' · 재생 중';
+    return '준비됨 · 리더를 기다리는 중';
+  }
+  function roomDiag() {   // what this phone measured and used, for checking on real phones
+    const r = S.room, e = S.eng; const out = [];
+    if (r.role !== 'leader' && r.rtt != null) out.push('왕복 ' + r.rtt.toFixed(0) + 'ms(핑 ' + r.samples + ')');
+    if (e.running()) { const m = e.map(); out.push('출력 ' + m.lat.toFixed(0) + 'ms(' + (m.how === 'ot' ? 'OT' : 'CT') + ')'); }
+    if (r.relay != null) out.push(r.relay ? '중계 연결' : '직접 연결');
+    if (e.fixes) out.push('다시 맞춤 ' + e.fixes + '번');
+    return out.join(' · ');
+  }
+  function render() {   // every together element from the state; alone, the controls are as the solo page leaves them
+    const r = S.room, lead = !!r && r.role === 'leader', member = !!r && !lead;
+    roomShown = roomLine() + '|' + soon() + '|' + $('#player').hidden + '|' + (r ? roomDiag() : '');
+    const inRoom = !!r && r.state !== 'failed';
+    $('#tgIdle').hidden = inRoom || !$('#tgForm').hidden;
+    $('#tgForm').hidden = inRoom || $('#tgForm').hidden;
+    $('#tgRoom').hidden = !inRoom;
+    $('#tgText').textContent = roomLine();
+    $('#roomBar').hidden = !inRoom;
+    $('#roomText').textContent = roomLine();
+    $('#roomReady').hidden = !member || S.eng.ready();
+    $('#roomHint').hidden = !member || S.eng.ready();
+    $('#roomDiag').textContent = inRoom ? roomDiag() : '';
+    $('#roomDiag').hidden = !$('#roomDiag').textContent;
+    $('#soon').hidden = !soon() || $('#player').hidden;
+    for (const id of ['#toStart', '#prevBar', '#nextBar', '#seek']) $(id).disabled = member;
+    for (const id of ['#loop', '#speed']) $(id).disabled = !!r;   // together: speed 1.0, no loop
+    $('#speed').textContent = '속도 ' + (r ? 1 : S.speed).toFixed(1) + '×';
+    if (r) {
+      $('#play').disabled = member || !S.eng.buf;
+      $('#play').classList.toggle('is-playing', !!r.plan);
+      $('#play').setAttribute('aria-label', r.plan ? '모두 정지' : '모두 재생');
+      updateLoopInfo();
+    }
+  }
+  $('#tgOpen').addEventListener('click', () => { S.eng.wake(); enterRoom('leader'); });   // the tap lets the leader's phone sound
+  $('#tgJoin').addEventListener('click', () => { $('#tgForm').hidden = false; $('#tgMsg').hidden = true; render(); $('#tgCode').focus(); });
+  $('#tgCancel').addEventListener('click', () => { $('#tgForm').hidden = true; $('#tgMsg').hidden = true; render(); });
+  $('#tgForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const code = $('#tgCode').value.replace(/\D/g, '');
+    if (code.length !== 4) { const m = $('#tgMsg'); m.textContent = '방 코드는 숫자 4자리입니다.'; m.hidden = false; return; }
+    $('#tgForm').hidden = true; enterRoom('member', code);   // the sound waits for the ready tap in the player
+  });
+  $('#tgLeave').addEventListener('click', leaveRoom);
+  $('#roomLeave').addEventListener('click', leaveRoom);
+  $('#roomReady').addEventListener('click', async () => { await S.eng.wake(); joinPlan(); });
+  window.pureTogetherOut = () => (S.eng.ctx ? { ctx: S.eng.ctx, out: S.eng.out } : null);   // read only: the browser test hears the sound here
 
   boot().then(() => requestAnimationFrame(frame));
 })();

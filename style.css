@@ -45,6 +45,35 @@ input { font: inherit; }
 .chev { grid-column: 3; grid-row: 1 / 3; width: 18px; height: 18px; fill: none; stroke: #c7c7cc; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 .tip { font-size: 14px; line-height: 1.65; color: var(--gray); margin: 0; text-wrap: pretty; }
 
+/* ---------- together (동시시작) ---------- */
+.together { margin-top: 26px; padding-top: 22px; border-top: 1px solid var(--line); }
+.tg-head { font-size: 19px; font-weight: 700; margin: 0 0 6px; }
+.together .tip { margin-bottom: 14px; }
+.tg-row { display: flex; gap: 8px; }
+.tg-msg { margin: 0 0 12px; line-height: 1.5; }
+.tg-btn { flex: 1; min-width: 0; padding: 13px 6px; border-radius: 12px; background: var(--fill); color: var(--ink); font-size: 16px; font-weight: 600; white-space: nowrap; }
+.tg-btn:active { background: var(--line); }
+.tg-btn.go { background: var(--accent); color: #fff; }
+.tg-btn.go:active { background: var(--accent-press); }
+#tgCode { flex: 1.5; min-width: 0; padding: 12px 8px; font-size: 20px; letter-spacing: .15em; text-align: center; color: var(--ink);
+  border: 1px solid var(--line); border-radius: 12px; outline: 0; background: #fff; font-variant-numeric: tabular-nums; }
+#tgCode::placeholder { font-size: 15px; letter-spacing: 0; color: var(--gray); }
+#tgCode:focus { border-color: var(--accent); }
+.tg-text { font-size: 18px; font-weight: 700; margin: 0 0 4px; font-variant-numeric: tabular-nums; }
+.tg-sub { font-size: 14px; color: var(--gray); margin: 0 0 12px; }
+#tgRoom .tg-btn { width: 100%; }
+.roombar { display: grid; grid-template-columns: 1fr auto auto; align-items: center; column-gap: 6px; row-gap: 2px;
+  margin: 0 12px 10px; padding: 7px 8px 7px 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+.roomtext { font-size: 15px; font-weight: 700; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.roombtn { padding: 7px 12px; border-radius: 8px; font-size: 14px; font-weight: 700; color: var(--accent); white-space: nowrap; }
+.roombtn:active { background: var(--fill); }
+.roombtn.go { background: var(--accent); color: #fff; }
+.roomsub { grid-column: 1 / -1; font-size: 14px; color: var(--gray); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#roomHint { white-space: normal; }
+.soon { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; z-index: 5;
+  font-size: 34px; font-weight: 700; color: var(--ink); background: rgba(255, 255, 255, .94); }
+.tbtn:disabled, .tool:disabled, #seek:disabled { opacity: .35; cursor: default; }
+
 /* ---------- player ---------- */
 #player { display: flex; flex-direction: column; height: var(--vh); height: 100dvh; }
 .top { display: flex; align-items: center; gap: 2px; padding: max(6px, env(safe-area-inset-top)) 8px 6px 2px; background: #fff; }
