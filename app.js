@@ -116,12 +116,15 @@
   // cover songs with where they were sung. The song this site holds opens the part list, and the part practised last
   // opens from here in one tap. The names come from the sealed data only: none is written in a page file.
   const CHEV = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>';
-  function dday(iso) {   // '2026-12-09' -> 'D-2' two days before, '오늘' on the day, '' after it (this phone's date)
-    const [y, m, d] = iso.split('-').map(Number); const now = new Date();
-    const days = Math.round((new Date(y, m - 1, d) - new Date(now.getFullYear(), now.getMonth(), now.getDate())) / 864e5);
+  const today = () => { const n = new Date(); return new Date(n.getFullYear(), n.getMonth(), n.getDate()).getTime(); };   // this phone's date
+  function dday(iso) {   // '2026-12-09' -> 'D-2' two days before, '오늘' on the day, '' after it
+    const [y, m, d] = iso.split('-').map(Number);
+    const days = Math.round((new Date(y, m - 1, d) - today()) / 864e5);
     return days > 0 ? 'D-' + days : days === 0 ? '오늘' : '';
   }
+  let gensDay = 0;   // the date the first screen was drawn for
   function showGens() {
+    gensDay = today();
     const last = S.meta.parts.find((p) => p.key === store.get('part', null));
     const song = (s) => {
       const here = s.title === S.meta.title;   // the song this site has the scores and the audio of
@@ -150,6 +153,10 @@
     show('gens');
   }
   $('#toGens').addEventListener('click', showGens);
+  // a page left open on the first screen and looked at again on a later day: the days left are counted again
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && S.meta && !$('#gens').hidden && gensDay !== today()) showGens();
+  });
 
   function buildHome() {
     const box = $('#homeIn'); const last = store.get('part', null);
