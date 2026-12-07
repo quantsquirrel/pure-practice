@@ -3,7 +3,9 @@
    (Verovio SVG, notes found by data-id) are coloured, the current bar gets a background, and the page follows along.
    With an encrypted build, every data file is AES-GCM sealed and opened here with the team password.
    In a together room (together.js) the sound comes from Web Audio at the room's booked time instead of the <audio>
-   element; the page then reads the time, the playing state and the start from that engine (S.room set). */
+   element; the page then reads the time, the playing state and the start from that engine (S.room set).
+   Three screens after the lock: the team by generation (기수: members, cover songs, performances), the song's part
+   list, the player. */
 (() => {
   const $ = (s) => document.querySelector(s);
   const audio = $('#audio');
@@ -19,7 +21,7 @@
     get(k, d) { try { const v = localStorage.getItem('pure.' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem('pure.' + k, JSON.stringify(v)); } catch (e) { /* private mode */ } },
   };
-  const show = (id) => { for (const s of document.querySelectorAll('.screen')) s.hidden = s.id !== id; };
+  const show = (id) => { for (const s of document.querySelectorAll('.screen')) s.hidden = s.id !== id; window.scrollTo(0, 0); };
   const b64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
   const fmt = (t) => { t = Math.max(0, t || 0); return Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0'); };
   const upper = (a, x) => { let lo = 0, hi = a.length; while (lo < hi) { const m = (lo + hi) >> 1; if (a[m] <= x) lo = m + 1; else hi = m; } return lo; };
@@ -103,15 +105,56 @@
     S.meta = JSON.parse(await getText('meta.json'));
     document.title = S.meta.title + ' · ' + S.meta.team + ' 파트 연습';
     buildHome(); buildModes(); $('#together').hidden = false; render();
+    $('#homeTop').hidden = !S.meta.generations;   // a site built before the generations: the part list is its first screen
     const want = decodeURIComponent(location.hash.slice(1));
-    if (S.meta.parts.some((p) => p.key === want)) openPart(want); else show('home');
+    if (S.meta.parts.some((p) => p.key === want)) openPart(want);
+    else if (S.meta.generations) showGens(); else show('home');
   }
+
+  /* ---------- generations (기수): the first screen ---------- */
+  // meta.json 'generations' (lab/phone/generations.json, checked by build_site.py): each generation's members and its
+  // cover songs with where they were sung. The song this site holds opens the part list, and the part practised last
+  // opens from here in one tap. The names come from the sealed data only: none is written in a page file.
+  const CHEV = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>';
+  function dday(iso) {   // '2026-12-09' -> 'D-2' two days before, '오늘' on the day, '' after it (this phone's date)
+    const [y, m, d] = iso.split('-').map(Number); const now = new Date();
+    const days = Math.round((new Date(y, m - 1, d) - new Date(now.getFullYear(), now.getMonth(), now.getDate())) / 864e5);
+    return days > 0 ? 'D-' + days : days === 0 ? '오늘' : '';
+  }
+  function showGens() {
+    const last = S.meta.parts.find((p) => p.key === store.get('part', null));
+    const song = (s) => {
+      const here = s.title === S.meta.title;   // the song this site has the scores and the audio of
+      const perfs = s.performances.map((p, i) => '<span class="p-lab">' + (i ? '' : '공연 이력') + '</span>' +
+        '<span class="p-date">' + esc(p.date.replace(/-/g, '.')) + '</span><span>' + esc(p.name) + '</span>' +
+        '<span class="p-d">' + dday(p.date) + '</span>').join('');
+      const body = '<span class="s-title">' + esc(s.title) + '</span>' + (here ? '<span class="s-go">파트 연습' + CHEV + '</span>' : '') +
+        (s.original ? '<span class="s-orig">' + esc(s.original) + ' 원곡</span>' : '') + (perfs ? '<span class="s-perf">' + perfs + '</span>' : '');
+      return '<div class="songcard">' + (here ? '<button class="s-main" data-song>' + body + '</button>' : '<div class="s-main">' + body + '</div>') +
+        (here && last ? '<button class="s-resume" data-resume="' + last.key + '"><span class="p-lab">최근 연습</span><span>' + esc(last.label) +
+          '</span><span class="s-go">이어서' + CHEV + '</span></button>' : '') + '</div>';
+    };
+    const gen = (g) => {
+      const planned = g.status === 'planned';
+      return '<section class="' + (planned ? 'gen planned' : 'gen') + '"><header class="gen-head"><h2 class="gen-name">' + esc(g.name) + '</h2>' +
+        '<span class="gen-state">' + (planned ? '예정' : '현재') + '</span></header>' +
+        (g.members.length ? '<ul class="lineup" aria-label="멤버">' + g.members.map((m) => '<li><span class="l-name">' + esc(m.name) + '</span>' +
+          '<span class="l-part">' + esc(m.part) + '</span></li>').join('') + '</ul>' : '') +
+        (g.songs.length ? '<h3 class="gen-label">커버곡</h3>' + g.songs.map(song).join('') : '') + '</section>';
+    };
+    const box = $('#gensIn');
+    box.innerHTML = '<div class="gens"><h1 class="mast"><img class="wordmark" src="wordmark.png" alt="PURE" width="861" height="280"></h1>' +
+      S.meta.generations.map(gen).join('') + '</div>';
+    for (const el of box.querySelectorAll('[data-song]')) el.addEventListener('click', () => { buildHome(); show('home'); });
+    for (const el of box.querySelectorAll('[data-resume]')) el.addEventListener('click', () => openPart(el.dataset.resume));
+    show('gens');
+  }
+  $('#toGens').addEventListener('click', showGens);
 
   function buildHome() {
     const box = $('#homeIn'); const last = store.get('part', null);
     const chev = '<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>';
-    box.innerHTML = '<div class="home"><img class="wordmark" src="wordmark.png" alt="PURE" width="861" height="280">' +
-      '<h1 class="song">' + esc(S.meta.title) + '</h1>' +
+    box.innerHTML = '<div class="home"><h1 class="song">' + esc(S.meta.title) + '</h1>' +
       '<p class="song-sub">남성 5파트 아카펠라, ' + S.meta.bars + '마디, ♩=' + S.meta.bpm + '</p>' +
       '<ul class="parts">' + S.meta.parts.map((p) => '<li><button data-part="' + p.key + '">' +
         '<span class="pname">' + esc(p.label) + (p.key === last ? '<span class="precent">최근 연습</span>' : '') + '</span>' +
@@ -481,7 +524,7 @@
         : r.fail === 'open' ? '방을 열지 못했습니다. 같은 와이파이(인터넷)에 연결됐는지 확인하고 다시 시도해 주세요.'
         : '연결하지 못했습니다. 같은 와이파이인지 확인하고 다시 시도해 주세요.';
       if (r.role !== 'leader') { $('#tgForm').hidden = false; $('#tgCode').value = r.code; }
-      if (!$('#player').hidden) { buildHome(); show('home'); }
+      if ($('#home').hidden) { buildHome(); show('home'); }
     }
     render();
   }
