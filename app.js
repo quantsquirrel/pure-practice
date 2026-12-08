@@ -480,6 +480,10 @@
     if (at != null && PureTogether.now() > at) return Math.min(S.meta.seconds, r.plan.pos + (PureTogether.now() - at) / 1000);
     return r.plan ? r.plan.pos : S.tpos;
   }
+  function songOver() {   // the room's timeline has passed the end (also on a phone whose own sound never started)
+    const r = S.room, at = r && r.localAt();
+    return at != null && r.plan.pos + (PureTogether.now() - at) / 1000 >= S.meta.seconds + 0.3;
+  }
   async function loadTogether(seq) {   // the chosen file decoded into the engine, then onto the room's timeline
     S.eng.drop(); render();
     const rel = audioRel(S.mode);
@@ -494,23 +498,26 @@
   }
   function joinPlan() {   // book this phone's sound on the room's timeline, if it can sound now (late: further on)
     const r = S.room;
-    if (r && r.plan && S.eng.buf && S.eng.ready()) S.eng.play(r.localAt(), r.plan.pos);
+    if (r && r.plan && r.localAt() != null && S.eng.buf && S.eng.ready()) S.eng.play(r.localAt(), r.plan.pos);
     render();
   }
-  async function groupPlay() {   // leader: every phone from S.tpos, a moment from now
-    if (!(await S.eng.wake())) { toast('소리를 켜지 못했습니다. ▶를 한 번 더 눌러 주세요.'); render(); return; }
-    if (!S.room || !S.eng.buf) return;
+  // leader: every phone from S.tpos (the start again once the song has ended), a moment from now. The command goes
+  // out whether or not this phone's own file is decoded or its sound is on: it joins its own room when it can
+  function groupPlay() {
+    if (!S.room) return;
+    if (S.tpos >= S.meta.seconds - 0.05) S.tpos = 0;
     S.room.start(S.tpos);
+    if (!S.eng.ready()) S.eng.wake().then((ok) => { if (!ok) toast('이 폰의 소리를 켜지 못했습니다. 준비를 눌러 주세요.'); joinPlan(); });
     joinPlan();
   }
   function groupStop() { S.tpos = audioTime(); S.room.halt(); S.eng.stop(); render(); }
   function groupSeek(t) {   // leader: a bar, ◀ ▶, 처음 or the seek bar sets where everyone starts; playing, all start there anew
     if (S.room.role !== 'leader') return;
     S.tpos = Math.max(0, t + S.meta.countIn); S.lastUser = 0;
-    if (S.room.plan) { S.room.plan = null; S.eng.stop(); groupPlay(); }
+    if (S.room.plan) groupPlay();
     tick(true, t);
   }
-  S.eng.onend = () => { S.tpos = S.eng.buf ? S.eng.buf.duration : S.meta.seconds; if (S.room) S.room.plan = null; render(); };
+  S.eng.onend = () => { S.tpos = S.meta.seconds; if (S.room) S.room.plan = null; render(); };
   S.eng.onstate = () => render();
   function enterRoom(role, code) {
     audio.pause(); S.loop = null; S.loopArm = 0; S.tpos = 0; $('#tgMsg').hidden = true;
@@ -524,7 +531,7 @@
   function roomChanged() {
     const r = S.room;
     if (r.state === 'failed') {   // back to where the singer was, with what went wrong and what to try
-      S.room = null; S.eng.drop(); wakeOff();
+      S.room = null; S.eng.reset(); wakeOff();
       const m = $('#tgMsg'); m.hidden = false;
       m.textContent = r.fail === 'nosuch' ? '방 ' + r.code + '을 찾지 못했습니다. 코드와 와이파이를 확인하고 다시 시도해 주세요.'
         : r.fail === 'browser' ? '이 브라우저는 함께 연습을 지원하지 않습니다. Safari나 Chrome으로 열어 주세요.'
@@ -537,7 +544,7 @@
   }
   function leaveRoom() {
     const pos = audioTime(); const r = S.room;
-    S.room = null; r.close(); S.eng.drop(); wakeOff();
+    S.room = null; r.close(); S.eng.reset(); wakeOff();
     $('#tgForm').hidden = true;
     $('#play').classList.remove('is-playing'); $('#play').setAttribute('aria-label', '재생');
     if (!$('#player').hidden) { S.pendingSeek = pos; setMode(S.mode); }   // alone again, from where the room was
@@ -545,13 +552,15 @@
   }
   let roomShown = '';
   function roomFrame() {   // the "곧 시작" cover and the room line move with time, not with events
+    if (S.room.plan && songOver()) { S.eng.stop(); S.room.plan = null; S.tpos = S.meta.seconds; }
     const k = roomLine() + '|' + soon() + '|' + $('#player').hidden + '|' + roomDiag();
     if (k !== roomShown) render();
   }
   function soon() {   // booked and not heard yet, or the room's start still ahead
     const r = S.room; if (!r || !r.plan) return false;
     if (S.eng.at) return !S.eng.started();
-    return PureTogether.now() < r.localAt();
+    const at = r.localAt();
+    return at == null ? r.state === 'joined' : PureTogether.now() < at;   // a singer still measuring the clock: soon
   }
   function roomLine() {
     const r = S.room, e = S.eng; if (!r) return '';
@@ -571,8 +580,9 @@
   function roomDiag() {   // what this phone measured and used, for checking on real phones
     const r = S.room, e = S.eng; const out = [];
     if (r.role !== 'leader' && r.rtt != null) out.push('왕복 ' + r.rtt.toFixed(0) + 'ms(핑 ' + r.samples + ')');
-    if (e.running()) { const m = e.map(); out.push('출력 ' + m.lat.toFixed(0) + 'ms(' + (m.how === 'ot' ? 'OT' : 'CT') + ')'); }
-    if (r.relay != null) out.push(r.relay ? '중계 연결' : '직접 연결');
+    if (e.running()) {   // the delay used, and the one the browser states (to compare on real phones)
+      const m = e.map(); out.push('출력 ' + m.lat.toFixed(0) + 'ms(' + (m.how === 'ot' ? 'OT' : 'CT') + ') · 밝힌 ' + ((e.ctx.outputLatency || 0) * 1000).toFixed(0) + 'ms');
+    }
     if (e.fixes) out.push('다시 맞춤 ' + e.fixes + '번');
     return out.join(' · ');
   }
@@ -586,8 +596,9 @@
     $('#tgText').textContent = roomLine();
     $('#roomBar').hidden = !inRoom;
     $('#roomText').textContent = roomLine();
-    $('#roomReady').hidden = !member || S.eng.ready();
-    $('#roomHint').hidden = !member || S.eng.ready();
+    $('#roomReady').hidden = !inRoom || S.eng.ready();   // the leader's too: after a call its phone needs a tap again
+    $('#roomHint').textContent = !S.eng.ready() ? '준비를 누르면 소리가 켜집니다. 아이폰은 무음 모드를 꺼 주세요.' : '재생과 시작 마디는 리더가 정합니다.';
+    $('#roomHint').hidden = !inRoom || (lead && S.eng.ready());
     $('#roomDiag').textContent = inRoom ? roomDiag() : '';
     $('#roomDiag').hidden = !$('#roomDiag').textContent;
     $('#soon').hidden = !soon() || $('#player').hidden;
@@ -595,9 +606,9 @@
     for (const id of ['#loop', '#speed']) $(id).disabled = !!r;   // together: speed 1.0, no loop
     $('#speed').textContent = '속도 ' + (r ? 1 : S.speed).toFixed(1) + '×';
     if (r) {
-      $('#play').disabled = member || !S.eng.buf;
+      $('#play').disabled = member;
       $('#play').classList.toggle('is-playing', !!r.plan);
-      $('#play').setAttribute('aria-label', r.plan ? '모두 정지' : '모두 재생');
+      $('#play').setAttribute('aria-label', member ? '재생(리더만)' : r.plan ? '모두 정지' : '모두 재생');
       updateLoopInfo();
     }
   }

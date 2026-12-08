@@ -103,7 +103,7 @@ button.s-main:active, .s-resume:active { background: var(--fill); }
 .tg-head { font-size: 19px; font-weight: 700; margin: 0 0 6px; }
 .together .tip { margin-bottom: 14px; }
 .tg-row { display: flex; gap: 8px; }
-.tg-msg { margin: 0 0 12px; line-height: 1.5; }
+.tg-msg { margin: 0 0 12px; line-height: 1.5; font-size: 15px; font-weight: 600; color: var(--accent); }
 .tg-btn { flex: 1; min-width: 0; padding: 13px 6px; border-radius: 12px; background: var(--fill); color: var(--ink); font-size: 16px; font-weight: 600; white-space: nowrap; }
 .tg-btn:active { background: var(--line); }
 .tg-btn.go { background: var(--accent); color: #fff; }
