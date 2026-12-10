@@ -175,3 +175,44 @@ button.s-main:active, .s-resume:active { background: var(--fill); }
   .dock { padding-left: max(14px, calc(50% - 440px)); padding-right: max(14px, calc(50% - 440px)); }
   .seg { max-width: 560px; margin-left: auto; margin-right: auto; width: calc(100% - 24px); }
 }
+
+/* ---------- 가요 (open without the password) ----------
+   For someone who does not know a-cappella yet: songs they already know, grouped the way people remember songs, each
+   with a link to the original and to a-cappella versions. It says plainly that these are pop songs, not worship songs.
+   Titles and original artists only: no score file is behind this screen. */
+.lock-gayo { display: block; margin: 34px auto 0; padding-top: 20px; border-top: 1px solid var(--line); text-decoration: none; }
+.lg-k { display: block; font-size: 14px; color: var(--gray); }
+.lg-t { display: inline-flex; align-items: center; margin-top: 4px; font-size: 16px; font-weight: 600; color: var(--accent); }
+.lg-t svg, .ge-go svg { width: 18px; height: 18px; margin-right: -4px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.lock-gayo:active .lg-t { color: var(--accent-press); }
+
+#gayo { min-height: 100%; padding: 0 22px 48px; }
+#gayo .top { max-width: 480px; margin: 0 auto; padding-left: 0; padding-right: 0; }
+#gayo .top .back { margin-left: -6px; }
+.gayo { max-width: 480px; margin: 0 auto; padding-top: 8px; }
+.gy-kicker { display: inline-block; font-size: 14px; font-weight: 700; color: var(--accent); background: var(--accent-soft); border-radius: 999px; padding: 6px 11px; margin: 0 0 12px; }
+.gy-title { font-size: 28px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.2; margin: 0 0 14px; }
+.gy-lead { font-size: 15px; line-height: 1.7; color: var(--ink2); margin: 0 0 10px; text-wrap: pretty; }
+.gy-shelf { margin-top: 30px; border-top: 2px solid var(--ink); padding-top: 12px; }
+.gy-shelf-name { font-size: 19px; font-weight: 700; letter-spacing: -0.01em; margin: 0 0 4px; }
+.gy-list { list-style: none; margin: 0; padding: 0; }
+.gy-card { padding: 13px 0 12px; border-bottom: 1px solid var(--line); }
+.gy-card:last-child { border-bottom: 0; }
+.gy-row { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; }
+.gy-song { font-size: 18px; font-weight: 700; letter-spacing: -0.01em; }
+.gy-badge { font-size: 14px; font-weight: 600; color: var(--accent); }
+.gy-orig { display: block; font-size: 15px; color: var(--ink2); margin-top: 2px; }
+.gy-meta { display: block; font-size: 14px; color: var(--gray); margin-top: 2px; }
+.gy-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.gy-links a { font-size: 14px; font-weight: 600; color: var(--accent); text-decoration: none; border: 1px solid var(--line); border-radius: 999px; padding: 7px 12px; }
+.gy-links a:active { background: var(--accent-soft); }
+.gy-end { margin-top: 34px; border-top: 2px solid var(--ink); padding-top: 14px; }
+.gy-end h2 { font-size: 19px; font-weight: 700; margin: 0 0 8px; }
+.gy-end .tip { margin-top: 12px; }
+
+.gayo-entry { display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 12px; margin-top: 40px; padding: 15px 16px 14px;
+  border: 1px solid var(--line); border-radius: 14px; text-decoration: none; color: var(--ink); }
+.gayo-entry:active { background: var(--fill); }
+.ge-k { grid-column: 1; font-size: 14px; color: var(--gray); }
+.ge-t { grid-column: 1; font-size: 18px; font-weight: 700; letter-spacing: -0.01em; margin-top: 2px; }
+.ge-go { grid-column: 2; grid-row: 1 / 3; display: flex; align-items: center; font-size: 15px; font-weight: 600; color: var(--accent); white-space: nowrap; }

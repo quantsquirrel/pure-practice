@@ -81,7 +81,7 @@
     if (S.cfg.encrypted) {
       if (!(window.crypto && crypto.subtle)) { lockMsg('이 브라우저에서는 열 수 없습니다. https 주소로 열어 주세요.'); show('lock'); return; }
       S.key = await savedKey();
-      if (!S.key) { show('lock'); return; }
+      if (!S.key) { show('lock'); if (location.hash === '#gayo') showGayo(); return; }
     }
     await afterUnlock();
   }
@@ -108,6 +108,7 @@
     $('#homeTop').hidden = !S.meta.generations;   // a site built before the generations: the part list is its first screen
     const want = decodeURIComponent(location.hash.slice(1));
     if (S.meta.parts.some((p) => p.key === want)) openPart(want);
+    else if (want === 'gayo') showGayo();
     else if (S.meta.generations) showGens(); else show('home');
   }
 
@@ -147,7 +148,9 @@
     };
     const box = $('#gensIn');
     box.innerHTML = '<div class="gens"><h1 class="mast"><img class="wordmark" src="wordmark.png" alt="PURE" width="861" height="280"></h1>' +
-      S.meta.generations.map(gen).join('') + '</div>';
+      S.meta.generations.map(gen).join('') +
+      '<a class="gayo-entry" href="#gayo"><span class="ge-k">아카펠라가 처음인 친구에게</span><span class="ge-t">가요로 먼저 만나는 아카펠라</span>' +
+      '<span class="ge-go">보기' + CHEV + '</span></a></div>';
     for (const el of box.querySelectorAll('[data-song]')) el.addEventListener('click', () => { buildHome(); show('home'); });
     for (const el of box.querySelectorAll('[data-resume]')) el.addEventListener('click', () => openPart(el.dataset.resume));
     show('gens');
@@ -156,6 +159,49 @@
   // a page left open on the first screen and looked at again on a later day: the days left are counted again
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && S.meta && !$('#gens').hidden && gensDay !== today()) showGens();
+  });
+
+  /* ---------- 가요: songs everyone knows, as a first taste of a-cappella (no password) ----------
+     gayo.json (lab/phone/web, a page file, not sealed): shelves of pop songs with the original artist, how many parts
+     the arrangement has and whether it has percussion. Titles only: the score files are not on the site. Opened from
+     the lock screen or the first screen, or with the address ending in #gayo. */
+  let gayoData = null;
+  const yt = (q) => 'https://www.youtube.com/results?search_query=' + encodeURIComponent(q);
+  async function showGayo() {
+    $('#gayoBackText').textContent = S.meta ? (S.meta.generations ? '기수' : '파트') : '처음';
+    const box = $('#gayoIn');
+    if (!gayoData) {
+      try { gayoData = await (await fetch('gayo.json', { cache: 'no-cache' })).json(); }
+      catch (e) { box.innerHTML = '<div class="gayo"><p class="tip">목록을 불러오지 못했습니다. 잠시 뒤 다시 열어 주세요.</p></div>'; show('gayo'); return; }
+    }
+    const card = (g) => '<li class="gy-card"><div class="gy-row"><span class="gy-song">' + esc(g.title) + '</span>' +
+      (g.starter ? '<span class="gy-badge">처음 불러 보기 좋은 곡</span>' : '') + '</div>' +
+      '<span class="gy-orig">' + esc(g.original) + '</span>' +
+      '<span class="gy-meta">' + g.parts + '파트' + (g.percussion ? ' · 퍼커션 있음' : '') + '</span>' +
+      '<div class="gy-links"><a href="' + esc(yt(g.search)) + '" target="_blank" rel="noopener">원곡 듣기</a>' +
+      '<a href="' + esc(yt(g.title + (/[가-힣]/.test(g.title) ? ' 아카펠라' : ' a cappella'))) + '" target="_blank" rel="noopener">아카펠라로 듣기</a></div></li>';
+    box.innerHTML = '<div class="gayo"><p class="gy-kicker">찬양이 아닌 가요예요</p>' +
+      '<h1 class="gy-title">가요로 먼저 만나는 아카펠라</h1>' +
+      '<p class="gy-lead">아카펠라는 악기 없이 목소리만으로 부르는 노래예요. 베이스가 베이스 기타 소리를, 퍼커션이 입으로 드럼 소리를 맡고, ' +
+      '나머지 목소리가 멜로디와 화음을 나눠 부릅니다.</p>' +
+      '<p class="gy-lead">PURE는 찬양 아카펠라 팀이에요. 아래는 아카펠라가 어떤 음악인지 느껴 보라고 모아 둔 가요 편곡 목록이고, ' +
+      '우리는 이런 편곡을 참고해 찬양을 새로 만듭니다. 아는 노래부터 들어 보세요.</p>' +
+      gayoData.shelves.map((sh) => '<section class="gy-shelf"><h2 class="gy-shelf-name">' + esc(sh.name) + '</h2><ul class="gy-list">' +
+        sh.songs.map(card).join('') + '</ul></section>').join('') +
+      '<section class="gy-end"><h2>이렇게 찬양도 만들어요</h2>' +
+      '<p class="gy-lead">우리 팀의 첫 찬양 「예수님」도 이렇게 목소리만으로 편곡해 불렀어요. 다음 찬양은 함께 만들어요. ' +
+      '같이 불러 보고 싶다면 PURE 멤버에게 말을 걸어 주세요.</p>' +
+      '<p class="tip">\'파트\'는 한 사람(또는 한 무리)이 맡는 목소리 줄 하나예요. 악보 파일은 팀 안에서 참고용으로만 봅니다.</p></section></div>';
+    show('gayo');
+  }
+  function leaveGayo() {
+    if (location.hash === '#gayo') history.replaceState(null, '', location.pathname + location.search);
+    if (!S.meta) show('lock'); else if (S.meta.generations) showGens(); else show('home');
+  }
+  $('#gayoBack').addEventListener('click', leaveGayo);
+  window.addEventListener('hashchange', () => {
+    if (location.hash === '#gayo') { if ($('#gayo').hidden) showGayo(); }
+    else if (!$('#gayo').hidden && !location.hash) leaveGayo();   // the browser's back from #gayo
   });
 
   function buildHome() {

@@ -1,0 +1,275 @@
+{
+ "note": "가요 편곡 참고 목록. 곡명과 원곡 정보만 담는다. 악보 파일은 넣지 않는다.",
+ "shelves": [
+  {
+   "name": "누구나 아는 국내 명곡",
+   "songs": [
+    {
+     "title": "사랑으로",
+     "original": "해바라기",
+     "parts": 6,
+     "percussion": true,
+     "starter": false,
+     "search": "사랑으로 해바라기"
+    },
+    {
+     "title": "붉은 노을",
+     "original": "이문세",
+     "parts": 6,
+     "percussion": false,
+     "starter": false,
+     "search": "붉은 노을 이문세"
+    },
+    {
+     "title": "여행을 떠나요",
+     "original": "조용필",
+     "parts": 6,
+     "percussion": true,
+     "starter": false,
+     "search": "여행을 떠나요 조용필"
+    },
+    {
+     "title": "마법의 성",
+     "original": "더 클래식",
+     "parts": 5,
+     "percussion": false,
+     "starter": false,
+     "search": "마법의 성 더 클래식"
+    },
+    {
+     "title": "칵테일 사랑",
+     "original": "마로니에",
+     "parts": 6,
+     "percussion": false,
+     "starter": false,
+     "search": "칵테일 사랑 마로니에"
+    },
+    {
+     "title": "벌써 일년",
+     "original": "브라운 아이즈",
+     "parts": 5,
+     "percussion": false,
+     "starter": false,
+     "search": "벌써 일년 브라운 아이즈"
+    },
+    {
+     "title": "제주도의 푸른 밤",
+     "original": "최성원",
+     "parts": 6,
+     "percussion": true,
+     "starter": false,
+     "search": "제주도의 푸른 밤 최성원"
+    },
+    {
+     "title": "하늘을 달리다",
+     "original": "이적",
+     "parts": 7,
+     "percussion": true,
+     "starter": false,
+     "search": "하늘을 달리다 이적"
+    }
+   ]
+  },
+  {
+   "name": "2010년대 가요",
+   "songs": [
+    {
+     "title": "벚꽃 엔딩",
+     "original": "버스커 버스커",
+     "parts": 7,
+     "percussion": true,
+     "starter": false,
+     "search": "벚꽃 엔딩 버스커 버스커"
+    },
+    {
+     "title": "그대네요",
+     "original": "성시경, 아이유",
+     "parts": 5,
+     "percussion": false,
+     "starter": true,
+     "search": "그대네요 성시경, 아이유"
+    },
+    {
+     "title": "너의 모든 순간",
+     "original": "성시경",
+     "parts": 6,
+     "percussion": true,
+     "starter": false,
+     "search": "너의 모든 순간 성시경"
+    },
+    {
+     "title": "빨간 맛",
+     "original": "Red Velvet",
+     "parts": 7,
+     "percussion": true,
+     "starter": false,
+     "search": "빨간 맛 Red Velvet"
+    },
+    {
+     "title": "소나기",
+     "original": "I.O.I",
+     "parts": 5,
+     "percussion": false,
+     "starter": false,
+     "search": "소나기 I.O.I"
+    },
+    {
+     "title": "좋다고 말해",
+     "original": "볼빨간사춘기",
+     "parts": 6,
+     "percussion": true,
+     "starter": false,
+     "search": "좋다고 말해 볼빨간사춘기"
+    },
+    {
+     "title": "사랑은 은하수 다방에서",
+     "original": "10CM",
+     "parts": 6,
+     "percussion": true,
+     "starter": false,
+     "search": "사랑은 은하수 다방에서 10CM"
+    },
+    {
+     "title": "수고했어, 오늘도",
+     "original": "옥상달빛",
+     "parts": 5,
+     "percussion": false,
+     "starter": false,
+     "search": "수고했어, 오늘도 옥상달빛"
+    },
+    {
+     "title": "Dance The Night Away",
+     "original": "TWICE",
+     "parts": 6,
+     "percussion": true,
+     "starter": false,
+     "search": "Dance The Night Away TWICE"
+    }
+   ]
+  },
+  {
+   "name": "팝송",
+   "songs": [
+    {
+     "title": "Uptown Funk",
+     "original": "Mark Ronson ft. Bruno Mars",
+     "parts": 7,
+     "percussion": true,
+     "starter": false,
+     "search": "Uptown Funk Mark Ronson ft. Bruno Mars"
+    },
+    {
+     "title": "Shape of You",
+     "original": "Ed Sheeran",
+     "parts": 7,
+     "percussion": true,
+     "starter": false,
+     "search": "Shape of You Ed Sheeran"
+    },
+    {
+     "title": "Thinking Out Loud",
+     "original": "Ed Sheeran",
+     "parts": 6,
+     "percussion": true,
+     "starter": false,
+     "search": "Thinking Out Loud Ed Sheeran"
+    },
+    {
+     "title": "Can't Help Falling in Love",
+     "original": "Elvis Presley",
+     "parts": 5,
+     "percussion": false,
+     "starter": true,
+     "search": "Can't Help Falling in Love Elvis Presley"
+    },
+    {
+     "title": "I'm Yours",
+     "original": "Jason Mraz",
+     "parts": 7,
+     "percussion": true,
+     "starter": false,
+     "search": "I'm Yours Jason Mraz"
+    },
+    {
+     "title": "Stand by Me",
+     "original": "Ben E. King",
+     "parts": 6,
+     "percussion": true,
+     "starter": false,
+     "search": "Stand by Me Ben E. King"
+    }
+   ]
+  },
+  {
+   "name": "영화·디즈니·뮤지컬",
+   "songs": [
+    {
+     "title": "Let It Go",
+     "original": "영화 「겨울왕국」",
+     "parts": 5,
+     "percussion": false,
+     "starter": false,
+     "search": "Let It Go 겨울왕국"
+    },
+    {
+     "title": "Love Is an Open Door",
+     "original": "영화 「겨울왕국」",
+     "parts": 6,
+     "percussion": true,
+     "starter": true,
+     "search": "Love Is an Open Door 겨울왕국"
+    },
+    {
+     "title": "A Million Dreams",
+     "original": "영화 「위대한 쇼맨」",
+     "parts": 6,
+     "percussion": true,
+     "starter": false,
+     "search": "A Million Dreams 위대한 쇼맨"
+    },
+    {
+     "title": "Seasons of Love",
+     "original": "뮤지컬 「렌트」",
+     "parts": 6,
+     "percussion": false,
+     "starter": false,
+     "search": "Seasons of Love 렌트"
+    }
+   ]
+  },
+  {
+   "name": "동요·만화",
+   "songs": [
+    {
+     "title": "올챙이송",
+     "original": "동요",
+     "parts": 6,
+     "percussion": true,
+     "starter": true,
+     "search": "올챙이송 동요"
+    },
+    {
+     "title": "안녕 디지몬",
+     "original": "「디지몬 어드벤처」 한국판 엔딩",
+     "parts": 5,
+     "percussion": false,
+     "starter": false,
+     "search": "안녕 디지몬 장숙희"
+    }
+   ]
+  },
+  {
+   "name": "캐롤",
+   "songs": [
+    {
+     "title": "Last Christmas",
+     "original": "Wham!",
+     "parts": 5,
+     "percussion": false,
+     "starter": false,
+     "search": "Last Christmas Wham!"
+    }
+   ]
+  }
+ ]
+}
